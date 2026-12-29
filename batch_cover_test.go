@@ -190,3 +190,21 @@ func TestStrongFetchBatchCanceled(t *testing.T) {
 	assert.ErrorIs(t, err, context.Canceled)
 	assertEqualDuration(t, time.Duration(200)*time.Millisecond, time.Since(began))
 }
+
+func TestBatchPanicReleasesLocks(t *testing.T) {
+	clearCache()
+	rc := NewClient(rdb, NewDefaultOptions())
+	keys := []string{"panic-key-1", "panic-key-2"}
+	_, err := rc.FetchBatch(keys, time.Minute, func(idxs []int) (map[int]string, error) {
+		assert.Equal(t, []int{0, 1}, idxs)
+		panic("batch fetch failed")
+	})
+	assert.NoError(t, err)
+
+	results, err := rc.luaGetBatch(ctx, keys, "retry")
+	assert.NoError(t, err)
+	assert.Len(t, results, len(keys))
+	for i, result := range results {
+		assert.Equal(t, locked, result.([]interface{})[1], "retry could not lock %s", keys[i])
+	}
+}

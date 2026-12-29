@@ -41,16 +41,20 @@ func (c *Client) luaSetBatch(ctx context.Context, keys []string, values []string
 }
 
 func (c *Client) fetchBatch(ctx context.Context, keys []string, idxs []int, expire time.Duration, owner string, fn func(idxs []int) (map[int]string, error)) (map[int]string, error) {
+	unlock := func() {
+		for _, idx := range idxs {
+			_ = c.UnlockForUpdate(ctx, keys[idx], owner)
+		}
+	}
 	defer func() {
 		if r := recover(); r != nil {
+			unlock()
 			debug.PrintStack()
 		}
 	}()
 	data, err := fn(idxs)
 	if err != nil {
-		for _, idx := range idxs {
-			_ = c.UnlockForUpdate(ctx, keys[idx], owner)
-		}
+		unlock()
 		return nil, err
 	}
 
